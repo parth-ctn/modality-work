@@ -80,6 +80,13 @@ const Result: React.FC = () => {
             // Replace router state so refresh doesn't trigger it again
             window.history.replaceState({}, document.title);
 
+            // Optimistic update for the first message
+            dispatch(addMessage([...messageList, {
+                isTemporary: true,
+                question: initialText,
+                created_at: formatDateTime(new Date().toISOString())
+            }]));
+
             const payload = {
                 message: initialText,
                 llm_client: selectedModel.llm_client,
@@ -92,7 +99,7 @@ const Result: React.FC = () => {
                 sendSocketMessage(chatSessionUUID, payload);
             }
         }
-    }, [isConnected, SocketStatus, chatSessionUUID, sendSocketMessage, dispatch]);
+    }, [isConnected, SocketStatus, chatSessionUUID, sendSocketMessage, dispatch, messageList]);
 
     // Update allowed new connections
     const allowToNewConnection = activeSessionCount.filter((s) => s.isConnected).length <= allowMultiple;
@@ -234,16 +241,32 @@ const Result: React.FC = () => {
 
 
     const handleSend = async () => {
+        const trimmedMessage = message.trim();
         if (!isLearnMoreVisible || !checkCredits()) {
-            if (!message.trim() || !checkCredits()) return;
+            if (!trimmedMessage || !checkCredits()) return;
         }
+
+        // Optimistic update: Add the question to the UI immediately
+        dispatch(addMessage([...messageList, {
+            isTemporary: true,
+            ...(visible && {
+                follow_up_snippet: text,
+                follow_up_reference_uuid: referenceUuid
+            }),
+            question: trimmedMessage,
+            created_at: formatDateTime(new Date().toISOString())
+        }]));
+        
+        const currentMessage = trimmedMessage;
+        setMessage("");
+        setActiveTab("answer");
 
         if (chatSessionUUID) dispatch(setShowInstantLoader({ chatId: chatSessionUUID, value: true }));
 
         dispatch(clearLearnMoreText())
         try {
             const payload = {
-                message: message.trim(),
+                message: currentMessage,
                 llm_client: selectedModel.llm_client,
                 model: selectedModel.model_name,
                 stream: true,
@@ -261,17 +284,6 @@ const Result: React.FC = () => {
             console.error(error);
         }
         finally {
-            dispatch(addMessage([...messageList, {
-                isTemporary: true,
-                ...(visible && {
-                    follow_up_snippet: text,
-                    follow_up_reference_uuid: referenceUuid
-                }),
-                question: message.trim(),
-                created_at: formatDateTime(new Date().toISOString())
-            }]));
-            setMessage("");
-            setActiveTab("answer");
             if (chatSessionUUID) dispatch(setShowInstantLoader({ chatId: chatSessionUUID, value: false }));
         }
     };
@@ -445,7 +457,6 @@ const Result: React.FC = () => {
                                                     }
                                                 }
                                             }}>
-
                                             {(isOngoing || showInstantLoader) ?
                                                 isStopping ? <LoaderIcon /> :
                                                     <FaStopCircle className="text-xl" />
